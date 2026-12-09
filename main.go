@@ -330,19 +330,6 @@ func runValidations(runCfg runConfig) {
 	log.Printf("Total files found: %d", totalFiles)
 	log.Printf("Total plugins found: %d", totalPlugins)
 	log.Printf("replaced count: %v", len(g.replacedFiles))
-	// log.Printf("replaced: %v", g.replaced)
-
-	//TODO: also write this to a log file
-	// for _, r := range g.replacedFiles {
-	// 	log.Printf("\"%s\" from \"%s\" was replaced by \"%s\"", r.path, r.dir, r.replacedByDir)
-	// }
-
-	//DONE: Read cfg file, get data= and content= lines
-	//DONE: check all data paths
-	//DONE: does each path exist ~~and contain a data folder? eg meshes, etc~~
-	//DONE: store all files found, report if a found file was already stored
-	//DONE: store data dir path for each found file, so what overwrites what can be reported
-	//DONE: store any found plugins and their path
 
 	//TODO: check each plugin, was it found?
 	//TODO: Read .bsa files
