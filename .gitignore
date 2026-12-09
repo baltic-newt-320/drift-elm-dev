@@ -1,4 +1,5 @@
-openmw-validator-linux
-openmw-validator-macos
-openmw-validator.exe
+openmw-validator*.zip
+openmw-validator-linux*
+openmw-validator-macos*
+openmw-validator*.exe
 pfx/
