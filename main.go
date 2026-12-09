@@ -104,14 +104,6 @@ func (d *dataDir) checkDataDirs(gc *gameConfig) error {
 	return err
 }
 
-// Helper method to detect if a particular `localPath` has already been stored.
-func alreadySaved(localPath string, files map[string]*dataFile) (*dataFile, bool) {
-	if val, ok := files[localPath]; ok {
-		return val, ok
-	}
-	return &dataFile{}, false
-}
-
 // Processed configuration for a given openmw.cfg file. Data paths, content
 // files, and what was replaced by what is available.
 type gameConfig struct {
@@ -147,6 +139,14 @@ type runConfig struct {
 	help    bool
 	log     string
 	verbose bool
+}
+
+// Helper method to detect if a particular `localPath` has already been stored.
+func alreadySaved(localPath string, files map[string]*dataFile) (*dataFile, bool) {
+	if val, ok := files[localPath]; ok {
+		return val, ok
+	}
+	return &dataFile{}, false
 }
 
 // Format a given string `dp` which is a `data=` entry from an openmw.cfg file
