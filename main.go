@@ -99,6 +99,13 @@ func (d *dataDir) checkDataDirs(gc *gameConfig) error {
 				gc.registerReplacement(df, val)
 			}
 			gc.dataFiles[df.localPath] = df
+
+			if df.isPlugin() {
+				gc.contentFiles = append(gc.contentFiles, &contentFile{
+					file: df.localPath,
+					path: df.path,
+				})
+			}
 		}
 	}
 	return err
@@ -204,12 +211,6 @@ func defaultCfgAndLog() (string, string) {
 		log = fmt.Sprintf("%s/.config/openmw/validator-%s.log", os.Getenv("HOME"), rightNow)
 	}
 	return cfg, log
-}
-
-// Is the given `fileName` a valid plugin file?
-func isPlugin(fileName string) bool {
-	f := strings.ToLower(fileName)
-	return strings.HasSuffix(f, ".bsa") || strings.HasSuffix(f, ".esm") || strings.HasSuffix(f, ".esp") || strings.HasSuffix(f, ".omwaddon")
 }
 
 // Parse CLI args, return a `runConfig`.
