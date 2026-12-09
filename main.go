@@ -80,18 +80,14 @@ func (d *dataDir) checkDataDirs(gc *gameConfig) error {
 						// THANKS: https://stackoverflow.com/a/2050629
 						val, ok := alreadySaved(df.localPath, gc.dataFiles)
 						if ok {
-							gc.replacedFiles = append(gc.replacedFiles, &replacedFile{
-								dir:           val.path,
-								path:          df.localPath,
-								replacedByDir: df.path,
-							})
-							log.Printf("\"%s\" replaced by: %s", val.path, df.path)
+							gc.registerReplacement(df, val)
 						}
 						gc.dataFiles[localPath] = df
 
 					}
 					return nil
 				})
+
 		} else {
 			// This is a file, not a dir.
 			df := &dataFile{
@@ -100,19 +96,15 @@ func (d *dataDir) checkDataDirs(gc *gameConfig) error {
 			}
 			val, ok := alreadySaved(df.localPath, gc.dataFiles)
 			if ok {
-				gc.replacedFiles = append(gc.replacedFiles, &replacedFile{
-					dir:           val.path,
-					path:          df.localPath,
-					replacedByDir: df.path,
-				})
+				gc.registerReplacement(df, val)
 			}
 			gc.dataFiles[df.localPath] = df
 		}
-		// return err
 	}
 	return err
 }
 
+// Helper method to detect if a particular `localPath` has already been stored.
 func alreadySaved(localPath string, files map[string]*dataFile) (*dataFile, bool) {
 	if val, ok := files[localPath]; ok {
 		return val, ok
@@ -127,6 +119,16 @@ type gameConfig struct {
 	contentFiles  []*contentFile
 	replacedFiles []*replacedFile
 	dataFiles     map[string]*dataFile
+}
+
+// Helper method for storing details about when one file replaces another.
+func (g *gameConfig) registerReplacement(new *dataFile, old *dataFile) {
+	g.replacedFiles = append(g.replacedFiles, &replacedFile{
+		dir:           old.path,
+		path:          new.localPath,
+		replacedByDir: new.path,
+	})
+	log.Printf("\"%s\" replaced by: %s", old.path, new.path)
 }
 
 // Strings representing data paths (e.g. `/meshes/x/foobar.nif`) that have been
