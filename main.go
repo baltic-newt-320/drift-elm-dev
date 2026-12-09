@@ -27,24 +27,106 @@ type contentFile struct {
 	path string
 }
 
+// Represent a data file and the associated data path, "local path"
+// (e.g. meshes/x/foo.nif), and the type of file it is (directory, file).
+type dataFile struct {
+	path      string
+	localPath string
+}
+
+// Is the given `dataFile` a valid plugin file?
+func (d *dataFile) isPlugin() bool {
+	f := strings.ToLower(d.localPath)
+	return strings.HasSuffix(f, ".bsa") || strings.HasSuffix(f, ".esm") || strings.HasSuffix(f, ".esp") || strings.HasSuffix(f, ".omwaddon")
+}
+
 // Represents attributes related to a configured data path: `files` for strings
 // representing full paths to files within a data path, `plugins` for strings
 // representing found plugin files, `order` an int for the numerical load order
 // of the data path, and `path` which a string that is the path itself.
-type dataPath struct {
-	files   []string
+type dataDir struct {
+	files   []*dataFile
 	plugins []string
 	order   int
 	path    string
 }
 
+// Given a string `d` that represents a data path root, a string `p` that represents a
+// top-level data directory, and a struct pointer `dp` that represents tha `dataDir`
+// object: do `filepath.Walk` on `p` and list out all files within it, recursively.
+// func checkDataDirs(d string, p string, dp *dataDir, gc *gameConfig) error {
+func (d *dataDir) checkDataDirs(gc *gameConfig) error {
+	pathContent, err := ioutil.ReadDir(d.path)
+	for _, pc := range pathContent {
+		if pc.IsDir() {
+			_ = filepath.Walk(filepath.Join(d.path, pc.Name()),
+				func(filePath string, info os.FileInfo, err error) error {
+					if err != nil {
+						return err
+					}
+
+					localPath := strings.Replace(filePath, d.path, "", -1)
+					nfo, _ := os.Stat(filePath)
+					if !nfo.IsDir() {
+						//TODO: Maybe ignore certain files
+						df := &dataFile{
+							path:      filePath,
+							localPath: localPath,
+						}
+						d.files = append(d.files, df)
+
+						// Does gc.dataFiles already have this localPath stored as a key? If
+						// so, check for an overwrite and log as needed.
+						// THANKS: https://stackoverflow.com/a/2050629
+						val, ok := alreadySaved(df.localPath, gc.dataFiles)
+						if ok {
+							gc.replacedFiles = append(gc.replacedFiles, &replacedFile{
+								dir:           val.path,
+								path:          df.localPath,
+								replacedByDir: df.path,
+							})
+							log.Printf("\"%s\" replaced by: %s", val.path, df.path)
+						}
+						gc.dataFiles[localPath] = df
+
+					}
+					return nil
+				})
+		} else {
+			// This is a file, not a dir.
+			df := &dataFile{
+				path:      filepath.Join(d.path, pc.Name()),
+				localPath: pc.Name(),
+			}
+			val, ok := alreadySaved(df.localPath, gc.dataFiles)
+			if ok {
+				gc.replacedFiles = append(gc.replacedFiles, &replacedFile{
+					dir:           val.path,
+					path:          df.localPath,
+					replacedByDir: df.path,
+				})
+			}
+			gc.dataFiles[df.localPath] = df
+		}
+		// return err
+	}
+	return err
+}
+
+func alreadySaved(localPath string, files map[string]*dataFile) (*dataFile, bool) {
+	if val, ok := files[localPath]; ok {
+		return val, ok
+	}
+	return &dataFile{}, false
+}
+
 // Processed configuration for a given openmw.cfg file. Data paths, content
 // files, and what was replaced by what is available.
 type gameConfig struct {
-	dataPaths     []*dataPath
+	dataDirs      []*dataDir
 	contentFiles  []*contentFile
 	replacedFiles []*replacedFile
-	dataFiles     *map[string]string
+	dataFiles     map[string]*dataFile
 }
 
 // Strings representing data paths (e.g. `/meshes/x/foobar.nif`) that have been
@@ -64,69 +146,10 @@ type runConfig struct {
 	verbose bool
 }
 
-// Given a string `d` that represents a data path root, a string `p` that represents a
-// top-level data directory, and a struct pointer `dp` that represents tha `dataPath`
-// object: do `filepath.Walk` on `p` and list out all files within it, recursively.
-func checkDataDirs(d string, p string, dp *dataPath, gc *gameConfig) error {
-	fullPath := filepath.Join(d, p)
-	err := filepath.Walk(fullPath,
-		func(filePath string, info os.FileInfo, err error) error {
-			if err != nil {
-				return err
-			}
-
-			localPath := strings.Replace(filePath, d, "", -1)
-			_ = checkForOverwrite(d, filePath, localPath, gc)
-			dp.files = append(dp.files, filePath)
-			// gc.dataFiles[localPath] = d
-			//TODO: need to fill that map to set definitive path values
-			log.Printf("localPath: %v", localPath)
-			return nil
-		})
-	return err
-}
-
-// Given a data path string `dp`, a file path string `fp`, and a pointer to a
-// gameConfig, see if the file found at `fp` overwrites any previously found
-// file.  If so, append it to the slice of `replacedFile`s.
-func checkForOverwrite(dp string, fp string, lp string, gc *gameConfig) bool {
-	// localPath := strings.Replace(fp, dp, "", -1)
-	match := false
-	var matches []string
-
-	//TODO: there has to be a better way to do this.
-	// Re-examine all stored data paths, and all files within each one... this
-	// is a very expensive task and doesn't scale well...
-	for _, ddp := range gc.dataPaths {
-		for _, f := range ddp.files {
-			info, _ := os.Stat(f)
-			if !info.IsDir() {
-				match = strings.HasSuffix(f, lp)
-				if match {
-					matches = append(matches, f)
-				}
-			}
-		}
-	}
-
-	match = len(matches) > 0
-	if match {
-		// gc.replaced[localPath] = true
-		lastMatch := matches[len(matches)-1]
-		gc.replacedFiles = append(gc.replacedFiles, &replacedFile{
-			dir:           strings.Replace(lastMatch, lp, "", -1),
-			path:          lp,
-			replacedByDir: dp,
-		})
-	}
-
-	return match
-}
-
 // Format a given string `dp` which is a `data=` entry from an openmw.cfg file
 // as just the path with no extra quotes or anything. Check that it's a real
 // thing, then scan it for files.
-func checkDataPath(dp string, dataOrder int, gc *gameConfig) (*dataPath, error) {
+func checkDataPath(dp string, dataOrder int, gc *gameConfig) (*dataDir, error) {
 	// Format the path...
 	p := strings.Replace(dp, "data=", "", -1)
 	p = strings.Trim(p, "'")
@@ -136,22 +159,17 @@ func checkDataPath(dp string, dataOrder int, gc *gameConfig) (*dataPath, error) 
 
 	_, err := os.Stat(p)
 	if os.IsNotExist(err) {
-		return &dataPath{}, err
+		//TODO: something; the dir doesn't exist
+		return &dataDir{}, err
 	}
 
-	df, err := ioutil.ReadDir(p)
-	d := &dataPath{order: dataOrder, path: p}
-
-	for _, f := range df {
-		if f.IsDir() {
-			checkDataDirs(p, f.Name(), d, gc)
-
-		} else {
-			if isPlugin(f.Name()) {
-				d.plugins = append(d.plugins, f.Name())
-			}
-		}
+	d := &dataDir{
+		files:   []*dataFile{},
+		plugins: []string{},
+		order:   dataOrder,
+		path:    p,
 	}
+	d.checkDataDirs(gc)
 
 	return d, err
 }
@@ -250,30 +268,30 @@ func readCfgFile(filePath string) cfgData {
 // all related work).
 func runValidations(runCfg runConfig) {
 	log.Println("Welcome to the OpenMW validator!")
-	dataPathCount := 1
+	dataDirCount := 1
 	d := readCfgFile(runCfg.cfg)
 	g := &gameConfig{
-		dataPaths:     []*dataPath{},
+		dataDirs:      []*dataDir{},
 		contentFiles:  []*contentFile{},
 		replacedFiles: []*replacedFile{},
-		dataFiles:     &map[string]string{},
+		dataFiles:     map[string]*dataFile{},
 	}
 
 	if len(d.contentItems) == 0 || len(d.dataPaths) == 0 {
-		fmt.Println("No valid data or content was found in the given cfg file!")
+		log.Println("No valid data or content was found in the given cfg file!")
 		return
 	}
 
 	log.Println("Checking all data paths...")
 	for _, p := range d.dataPaths {
-		dp, err := checkDataPath(p, dataPathCount, g)
+		dp, err := checkDataPath(p, dataDirCount, g)
 		if err != nil {
 			// Most likely this path didn't actually exist..
 			log.Println(err)
 
 		} else {
-			dataPathCount++
-			g.dataPaths = append(g.dataPaths, dp)
+			dataDirCount++
+			g.dataDirs = append(g.dataDirs, dp)
 		}
 	}
 
@@ -282,7 +300,7 @@ func runValidations(runCfg runConfig) {
 	var totalFiles int
 	var totalPlugins int
 
-	for _, p := range g.dataPaths {
+	for _, p := range g.dataDirs {
 		var fileWord string
 		var pluginWord string
 
@@ -340,14 +358,16 @@ func main() {
 	} else {
 		start := time.Now()
 		runValidations(runCfg)
+		msPerSec := 1000
+		secPerMin := 60
 		end := time.Now()
 		elapsed := end.Sub(start)
-		totalMs := int64(elapsed.Milliseconds())
-		totalSecs := totalMs / 1000
-		totalMins := totalSecs / 60
+		totalMs := int(elapsed.Milliseconds())
+		totalSecs := totalMs / msPerSec
+		totalMins := totalSecs / secPerMin
 
-		leftoverMs := totalMs - totalSecs*1000
-		leftoverSecs := totalSecs - totalMins*60
+		leftoverMs := totalMs - totalSecs*msPerSec
+		leftoverSecs := totalSecs - totalMins*secPerMin
 
 		minuteWord := "minute"
 		secondWord := "second"
