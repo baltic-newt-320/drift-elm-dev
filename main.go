@@ -118,6 +118,7 @@ type gameConfig struct {
 	contentFiles  []*contentFile
 	replacedFiles []*replacedFile
 	dataFiles     map[string]*dataFile
+	badPaths      []string
 }
 
 // Helper method for storing details about when one file replaces another.
@@ -169,7 +170,7 @@ func checkDataPath(dp string, dataOrder int, gc *gameConfig) (*dataDir, error) {
 
 	_, err := os.Stat(p)
 	if os.IsNotExist(err) {
-		//TODO: something; the dir doesn't exist
+		gc.badPaths = append(gc.badPaths, p)
 		return &dataDir{}, err
 	}
 
@@ -305,7 +306,9 @@ func runValidations(runCfg runConfig) {
 		}
 	}
 
+	log.Println()
 	log.Println("Reviewing all data paths...")
+	log.Println()
 
 	var totalFiles int
 	var totalPlugins int
@@ -335,9 +338,21 @@ func runValidations(runCfg runConfig) {
 		log.Printf("Data path #%d \"%s\" has %d %s and %d %s", p.order, p.path, fileCount, fileWord, pluginCount, pluginWord)
 	}
 
+	log.Println()
 	log.Printf("Total files found: %d", totalFiles)
-	log.Printf("Total plugins found: %d", totalPlugins)
+	log.Printf("Total plugins found: %v", len(g.contentFiles))
 	log.Printf("replaced count: %v", len(g.replacedFiles))
+	log.Println()
+
+	if len(g.badPaths) > 0 {
+		log.Printf("Bad data paths count: %v", len(g.badPaths))
+		log.Println("The following data paths have been configured but are not readable:")
+		log.Println()
+		for _, bp := range g.badPaths {
+			log.Println(bp)
+		}
+		log.Println()
+	}
 
 	//TODO: check each plugin, was it found?
 	//TODO: Read .bsa files
