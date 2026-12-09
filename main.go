@@ -145,6 +145,7 @@ type replacedFile struct {
 type runConfig struct {
 	cfg     string
 	help    bool
+	log     string
 	verbose bool
 }
 
@@ -178,26 +179,31 @@ func checkDataPath(dp string, dataOrder int, gc *gameConfig) (*dataDir, error) {
 
 // Return a string representing the default location of the `openmw.cfg` file.
 // It should do the right thing on several OSes.
-func defaultCfg() string {
-	var p string
+func defaultCfgAndLog() (string, string) {
+	var cfg, log string
+	rightNow := time.Now().Format("2006-01-02-15:04:05")
 	thisOS := runtime.GOOS
 
 	switch thisOS {
 	case "linux":
-		p = fmt.Sprintf("%s/.config/openmw/openmw.cfg", os.Getenv("HOME"))
+		cfg = fmt.Sprintf("%s/.config/openmw/openmw.cfg", os.Getenv("HOME"))
+		log = fmt.Sprintf("%s/.config/openmw/validator-%s.log", os.Getenv("HOME"), rightNow)
 
 	case "darwin":
-		p = fmt.Sprintf("%s/Library/Preferences/openmw/openmw.cfg", os.Getenv("HOME"))
+		cfg = fmt.Sprintf("%s/Library/Preferences/openmw/openmw.cfg", os.Getenv("HOME"))
+		log = fmt.Sprintf("%s/Library/Preferences/openmw/validator-%s.log", os.Getenv("HOME"), rightNow)
 
 	case "windows":
 		u, _ := user.Current()
-		p = fmt.Sprintf("C:\\Users\\%s\\Documents\\My Games\\OpenMW\\openmw.cfg", u.Name)
+		cfg = fmt.Sprintf("C:\\Users\\%s\\Documents\\My Games\\OpenMW\\openmw.cfg", u.Name)
+		log = fmt.Sprintf("C:\\Users\\%s\\Documents\\My Games\\OpenMW\\validator-%s.log", u.Name, rightNow)
 
 	default:
 		// What OS is this?!
-		p = fmt.Sprintf("%s/.config/openmw/openmw.cfg", os.Getenv("HOME"))
+		cfg = fmt.Sprintf("%s/.config/openmw/openmw.cfg", os.Getenv("HOME"))
+		log = fmt.Sprintf("%s/.config/openmw/validator-%s.log", os.Getenv("HOME"), rightNow)
 	}
-	return p
+	return cfg, log
 }
 
 // Is the given `fileName` a valid plugin file?
@@ -209,7 +215,8 @@ func isPlugin(fileName string) bool {
 // Parse CLI args, return a `runConfig`.
 func parseArgs() runConfig {
 	var c runConfig
-	cfgPath := defaultCfg()
+	cfgPath, logPath := defaultCfgAndLog()
+	c.log = logPath
 
 	s := flag.StringP("cfg", "c", cfgPath, "Path to an openmw.cfg file to validate")
 	flag.BoolVarP(&c.help, "help", "h", false, "Show the usage information for this program")
@@ -346,7 +353,16 @@ func main() {
 		printHelp()
 	} else {
 		start := time.Now()
+
+		file, err := os.OpenFile(runCfg.log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0666)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer file.Close()
+		log.SetOutput(file)
+
 		runValidations(runCfg)
+
 		msPerSec := 1000
 		secPerMin := 60
 		end := time.Now()
@@ -374,5 +390,6 @@ func main() {
 
 		log.Println("Validation completed!")
 		log.Printf("Elapsed: %d %s, %d %s, %d %s", totalMins, minuteWord, leftoverSecs, secondWord, leftoverMs, millisWord)
+		fmt.Printf("Validation completed, log written to: %s\n", runCfg.log)
 	}
 }
